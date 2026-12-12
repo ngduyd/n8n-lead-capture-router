@@ -1,0 +1,47 @@
+{
+  "name": "Lead Capture Error Handler (Demo)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "1",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst e = $json;\nreturn [{json:{\n  timestamp: new Date().toISOString(),\n  workflow: e.workflow?.name || 'unknown',\n  execution_id: e.execution?.id || '',\n  node: e.execution?.lastNodeExecuted || '',\n  error: e.execution?.error?.message || 'unknown',\n  note: 'Demo mode: in production this row is appended to Dead_Letters sheet and an alert is sent.'\n}}];\n"
+      },
+      "id": "2",
+      "name": "Format Error (Demo)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error (Demo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "err-demo-1"
+}

@@ -1,0 +1,457 @@
+{
+  "name": "Lead Capture Router",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Lead Capture Router (Production)\nConnect credentials in n8n UI (Google Sheets/Slack/Gmail). Set env: LEADS_SHEET_ID. No credentials stored in this file.",
+        "height": 180,
+        "width": 420
+      },
+      "id": "s1",
+      "name": "Setup Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -120,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-capture",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst body = $json.body ?? $json;\nconst email = String(body.email ?? '').trim().toLowerCase();\nconst name = String(body.name ?? body.full_name ?? 'Unknown').trim();\nconst message = String(body.message ?? body.notes ?? '').trim();\nconst phone = String(body.phone ?? '').trim();\nconst company = String(body.company ?? '').trim();\nconst source = String(body.source ?? 'unknown').trim();\nconst budget = body.budget ?? null;\nconst validEmail = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email);\nconst lead_id = `lead_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;\nconst errors = [];\nif (!validEmail) errors.push('invalid_email');\nif (!message && !name) errors.push('missing_message_or_name');\nreturn [{json:{valid: errors.length===0, errors, lead:{lead_id,name,email,phone,company,source,message,budget,received_at:new Date().toISOString()}}}];\n"
+      },
+      "id": "2",
+      "name": "Validate & Normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{$json.valid}}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "3",
+      "name": "Is Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        760,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.LEADS_SHEET_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Errors",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{$json.lead.received_at}}",
+            "lead_id": "={{$json.lead.lead_id}}",
+            "source": "={{$json.lead.source}}",
+            "error": "={{$json.errors.join(',')}}",
+            "raw_payload": "={{JSON.stringify($json.lead)}}"
+          }
+        },
+        "options": {}
+      },
+      "id": "4",
+      "name": "Log Invalid (Sheets)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1020,
+        500
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "__SET_IN_N8N__",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {ok:false, status:'invalid', errors:$('Validate & Normalize').item.json.errors, lead_id:$('Validate & Normalize').item.json.lead.lead_id} }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "5",
+      "name": "Respond 400 Invalid",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1260,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.LEADS_SHEET_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{$json.lead.received_at}}",
+            "lead_id": "={{$json.lead.lead_id}}",
+            "name": "={{$json.lead.name}}",
+            "email": "={{$json.lead.email}}",
+            "phone": "={{$json.lead.phone}}",
+            "company": "={{$json.lead.company}}",
+            "source": "={{$json.lead.source}}",
+            "message": "={{$json.lead.message}}",
+            "status": "new"
+          }
+        },
+        "options": {}
+      },
+      "id": "6",
+      "name": "Upsert Lead (Sheets)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1020,
+        220
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "__SET_IN_N8N__",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst lead = $('Validate & Normalize').item.json.lead;\nconst text = `${lead.message} ${lead.company} ${lead.budget ?? ''}`.toLowerCase();\nlet route = 'warm';\nif (/(crypto|casino|loan|backlink|seo package)/.test(text)) route = 'spam';\nelse if (/(budget|quote|pricing|demo|book|buy|urgent|asap|automation|hubspot|crm)/.test(text) || lead.budget) route = 'hot';\nconst action = route==='hot' ? 'notify_sales' : route==='warm' ? 'auto_reply' : 'log_only';\nconst summary = `${lead.name} (${lead.email}) from ${lead.source}: ${lead.message.slice(0,120)}`;\nreturn [{json:{route, action, summary, lead}}];\n"
+      },
+      "id": "7",
+      "name": "Score & Route",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1260,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "string": [
+                  {
+                    "value1": "={{$json.route}}",
+                    "value2": "hot"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "hot"
+            },
+            {
+              "conditions": {
+                "string": [
+                  {
+                    "value1": "={{$json.route}}",
+                    "value2": "warm"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "warm"
+            },
+            {
+              "conditions": {
+                "string": [
+                  {
+                    "value1": "={{$json.route}}",
+                    "value2": "spam"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "spam"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8",
+      "name": "Route Switch",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        1500,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "channel": "#sales-leads",
+        "text": "={{':fire: HOT lead - ' + $json.summary}}",
+        "otherOptions": {}
+      },
+      "id": "9",
+      "name": "Notify Sales (Slack)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1740,
+        80
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "__SET_IN_N8N__",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {ok:true, status:'accepted', route:'hot', lead_id:$json.lead.lead_id, action:$json.action} }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "10",
+      "name": "Respond 200 Hot",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{$json.lead.email}}",
+        "subject": "Thanks for reaching out",
+        "message": "={{'Hi ' + $json.lead.name + ',\\n\\nThanks for your message. We received your request and will get back to you shortly.\\n\\nBest regards'}}",
+        "options": {}
+      },
+      "id": "11",
+      "name": "Auto Reply (Gmail)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1740,
+        240
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "__SET_IN_N8N__",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {ok:true, status:'accepted', route:'warm', lead_id:$json.lead.lead_id, action:$json.action} }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "12",
+      "name": "Respond 200 Warm",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {ok:true, status:'accepted', route:'spam', lead_id:$json.lead.lead_id, action:$json.action} }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "13",
+      "name": "Respond 200 Spam",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1740,
+        400
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate & Normalize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Normalize": {
+      "main": [
+        [
+          {
+            "node": "Is Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Valid?": {
+      "main": [
+        [
+          {
+            "node": "Upsert Lead (Sheets)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Invalid (Sheets)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Invalid (Sheets)": {
+      "main": [
+        [
+          {
+            "node": "Respond 400 Invalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Lead (Sheets)": {
+      "main": [
+        [
+          {
+            "node": "Score & Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score & Route": {
+      "main": [
+        [
+          {
+            "node": "Route Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Switch": {
+      "main": [
+        [
+          {
+            "node": "Notify Sales (Slack)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Auto Reply (Gmail)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 200 Spam",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Sales (Slack)": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 Hot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto Reply (Gmail)": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 Warm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "prod-1"
+}
