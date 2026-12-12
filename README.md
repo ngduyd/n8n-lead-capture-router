@@ -17,10 +17,6 @@ This workflow:
 - returns a clean webhook response
 - captures failures in a dead-letter log + alert
 
-## Demo video
-
-- Video (diagram + request/response cases): https://github.com/ngduyd/n8n-lead-capture-router/releases/download/demo-v1/wf1-demo-real.mp4
-
 ## Demo
 
 ![Demo](docs/demo.gif)
