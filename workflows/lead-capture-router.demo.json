@@ -19,7 +19,7 @@
     },
     {
       "parameters": {
-        "jsCode": "\nconst body = $json.body ?? $json;\nconst email = String(body.email ?? '').trim().toLowerCase();\nconst name = String(body.name ?? body.full_name ?? 'Unknown').trim();\nconst message = String(body.message ?? body.notes ?? '').trim();\nconst phone = String(body.phone ?? '').trim();\nconst company = String(body.company ?? '').trim();\nconst source = String(body.source ?? 'unknown').trim();\nconst budget = body.budget ?? null;\nconst validEmail = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email);\nconst lead_id = `lead_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;\nconst errors = [];\nif (!validEmail) errors.push('invalid_email');\nif (!message && !name) errors.push('missing_message_or_name');\nconst trace = [\n  {gate:'webhook', ok:true, note:'received POST /lead-capture'},\n  {gate:'validate', ok: errors.length===0, note: errors.length? errors.join(',') : 'email valid, payload normalized'}\n];\nreturn [{json:{valid: errors.length===0, errors, trace, lead:{lead_id,name,email,phone,company,source,message,budget,received_at:new Date().toISOString()}}}];\n"
+        "jsCode": "\nconst body = $json.body ?? $json;\nconst email = String(body.email ?? '').trim().toLowerCase();\nconst name = String(body.name ?? body.full_name ?? 'Unknown').trim();\nconst message = String(body.message ?? body.notes ?? '').trim();\nconst phone = String(body.phone ?? '').trim();\nconst company = String(body.company ?? '').trim();\nconst source = String(body.source ?? 'unknown').trim();\nconst budget = body.budget ?? null;\nconst validEmail = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email);\nconst lead_id = `lead_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;\nconst errors = [];\nif (!validEmail) errors.push('invalid_email');\nif (!message && !name) errors.push('missing_message_or_name');\nconst trace = [\n  {gate:'webhook', ok:true, note:'received POST /lead-capture'},\n  {gate:'validate', ok: errors.length===0, note: errors.length? errors.join(',') : 'email valid, payload normalized'}\n];\nreturn [{json:{valid: errors.length===0, errors, route: errors.length? 'invalid':'valid', trace, lead:{lead_id,name,email,phone,company,source,message,budget,received_at:new Date().toISOString()}}}];\n"
       },
       "id": "2",
       "name": "Validate & Normalize",
@@ -27,26 +27,6 @@
       "typeVersion": 2,
       "position": [
         520,
-        300
-      ]
-    },
-    {
-      "parameters": {
-        "conditions": {
-          "boolean": [
-            {
-              "value1": "={{$json.valid}}",
-              "value2": true
-            }
-          ]
-        }
-      },
-      "id": "3",
-      "name": "Is Valid?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2,
-      "position": [
-        760,
         300
       ]
     },
@@ -69,7 +49,7 @@
     },
     {
       "parameters": {
-        "jsCode": "\nconst store = $getWorkflowStaticData('global');\nstore.seen = store.seen || {};\nconst lead = $json.lead;\nconst now = Date.now();\nconst key = lead.email;\nconst last = store.seen[key];\nconst isDuplicate = !!(last && (now - last) < 24*60*60*1000);\nif (!isDuplicate) store.seen[key] = now;\nconst text = `${lead.message} ${lead.company} ${lead.budget ?? ''}`.toLowerCase();\nlet route = 'warm';\nif (/(crypto|casino|loan|backlink|seo package)/.test(text)) route = 'spam';\nelse if (/(budget|quote|pricing|demo|book|buy|urgent|asap|automation|hubspot|crm)/.test(text) || lead.budget) route = 'hot';\nconst action = route==='hot' ? 'notify_sales' : route==='warm' ? 'auto_reply' : 'log_only';\nconst summary = `${lead.name} (${lead.email}) from ${lead.source}: ${lead.message.slice(0,90)}`;\nconst trace = [\n  ...($json.trace || []),\n  {gate:'dedup', ok: !isDuplicate, note: isDuplicate ? `email seen <24h -> duplicate` : 'new email -> continue'},\n];\nif (!isDuplicate) trace.push({gate:'score_route', ok:true, note:`matched route=${route} -> action=${action}`});\nreturn [{json:{isDuplicate, route, action, summary, trace, lead}}];\n"
+        "jsCode": "\nconst lead = $json.lead;\nconst trace = [...($json.trace||[])];\nif (!$json.valid) {\n  return [{json:{route:'invalid', errors:$json.errors, trace, lead}}];\n}\nconst store = $getWorkflowStaticData('global');\nstore.seen = store.seen || {};\nconst now = Date.now();\nconst key = lead.email;\nconst last = store.seen[key];\nconst isDuplicate = !!(last && (now - last) < 24*60*60*1000);\nif (!isDuplicate) store.seen[key] = now;\ntrace.push({gate:'dedup', ok: !isDuplicate, note: isDuplicate ? `email seen <24h -> duplicate` : 'new email -> continue'});\nif (isDuplicate) {\n  return [{json:{route:'duplicate', action:'update_last_seen_only', trace, lead}}];\n}\nconst text = `${lead.message} ${lead.company} ${lead.budget ?? ''}`.toLowerCase();\nlet route = 'warm';\nif (/(crypto|casino|loan|backlink|seo package)/.test(text)) route = 'spam';\nelse if (/(budget|quote|pricing|demo|book|buy|urgent|asap|automation|hubspot|crm)/.test(text) || lead.budget) route = 'hot';\nconst action = route==='hot' ? 'notify_sales' : route==='warm' ? 'auto_reply' : 'log_only';\nconst summary = `${lead.name} (${lead.email}) from ${lead.source}: ${lead.message.slice(0,90)}`;\ntrace.push({gate:'score_route', ok:true, note:`matched route=${route} -> action=${action}`});\nreturn [{json:{route, action, summary, trace, lead}}];\n"
       },
       "id": "5",
       "name": "Dedup + Score + Route",
@@ -77,26 +57,6 @@
       "typeVersion": 2,
       "position": [
         1020,
-        200
-      ]
-    },
-    {
-      "parameters": {
-        "conditions": {
-          "boolean": [
-            {
-              "value1": "={{$json.isDuplicate}}",
-              "value2": true
-            }
-          ]
-        }
-      },
-      "id": "6",
-      "name": "Is Duplicate?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2,
-      "position": [
-        1260,
         200
       ]
     },
@@ -123,36 +83,110 @@
           "values": [
             {
               "conditions": {
-                "string": [
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
                   {
-                    "value1": "={{$json.route}}",
-                    "value2": "hot"
+                    "leftValue": "={{$json.route}}",
+                    "rightValue": "invalid",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
                   }
-                ]
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "invalid"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.route}}",
+                    "rightValue": "duplicate",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "duplicate"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.route}}",
+                    "rightValue": "hot",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
               },
               "renameOutput": true,
               "outputKey": "hot"
             },
             {
               "conditions": {
-                "string": [
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
                   {
-                    "value1": "={{$json.route}}",
-                    "value2": "warm"
+                    "leftValue": "={{$json.route}}",
+                    "rightValue": "warm",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
                   }
-                ]
+                ],
+                "combinator": "and"
               },
               "renameOutput": true,
               "outputKey": "warm"
             },
             {
               "conditions": {
-                "string": [
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
                   {
-                    "value1": "={{$json.route}}",
-                    "value2": "spam"
+                    "leftValue": "={{$json.route}}",
+                    "rightValue": "spam",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
                   }
-                ]
+                ],
+                "combinator": "and"
               },
               "renameOutput": true,
               "outputKey": "spam"
@@ -240,25 +274,7 @@
       "main": [
         [
           {
-            "node": "Is Valid?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Is Valid?": {
-      "main": [
-        [
-          {
             "node": "Dedup + Score + Route",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Respond 400 Invalid",
             "type": "main",
             "index": 0
           }
@@ -267,24 +283,6 @@
     },
     "Dedup + Score + Route": {
       "main": [
-        [
-          {
-            "node": "Is Duplicate?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Is Duplicate?": {
-      "main": [
-        [
-          {
-            "node": "Respond 200 Duplicate",
-            "type": "main",
-            "index": 0
-          }
-        ],
         [
           {
             "node": "Route Switch",
@@ -296,6 +294,20 @@
     },
     "Route Switch": {
       "main": [
+        [
+          {
+            "node": "Respond 400 Invalid",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 200 Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Respond 200 Hot",
