@@ -17,6 +17,10 @@ This workflow:
 - returns a clean webhook response
 - captures failures in a dead-letter log + alert
 
+## Workflow diagram
+
+![Workflow diagram](docs/workflow-diagram.png)
+
 ## Workflow map
 
 ```text
