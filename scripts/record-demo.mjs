@@ -235,6 +235,49 @@ async function openCanvas(page, url, caption) {
   await page.waitForTimeout(300);
 }
 
+async function dismissProductionChecklist(page) {
+  const panelText = page.getByText('Production Checklist', { exact: false }).first();
+  const confirmText = page.getByText('Ignore suggested actions globally', { exact: false }).first();
+  const stillOpen = async () => (await panelText.isVisible().catch(() => false))
+    || (await confirmText.isVisible().catch(() => false));
+  if (!(await stillOpen())) return true;
+
+  for (let attempt = 0; attempt < 6 && (await stillOpen()); attempt += 1) {
+    if (await confirmText.isVisible().catch(() => false)) {
+      const confirmButton = page
+        .locator('button, [role="button"]')
+        .filter({ hasText: /^Ignore for all workflows$/i })
+        .last();
+      if (await confirmButton.isVisible().catch(() => false)) {
+        await confirmButton.click({ timeout: 5000 }).catch(() => {});
+      } else {
+        await page.keyboard.press('Escape').catch(() => {});
+      }
+    } else {
+      const ignoreLink = page
+        .locator('a, button, [role="button"]')
+        .filter({ hasText: /Ignore for all workflows/i })
+        .first();
+      if (await ignoreLink.isVisible().catch(() => false)) {
+        await ignoreLink.click({ timeout: 5000 }).catch(() => {});
+      } else {
+        const closeButton = page
+          .locator('button[aria-label="Close"], button[aria-label*="close" i], [role="dialog"] button:has(svg), .el-popper button:has(svg), .el-popover button:has(svg)')
+          .filter({ hasNotText: /Ignore|Set up|Learn more|Cancel/i })
+          .first();
+        if (await closeButton.isVisible().catch(() => false)) {
+          await closeButton.click({ timeout: 3000 }).catch(() => {});
+        } else {
+          await page.keyboard.press('Escape').catch(() => {});
+        }
+      }
+    }
+    await page.waitForTimeout(600);
+  }
+
+  return !(await stillOpen());
+}
+
 function buildFrameSequence(workDir, frames) {
   let index = 0;
   for (const frame of frames) {
@@ -318,7 +361,13 @@ async function main() {
     const shot = await captureFrames(page, framesDir, captured);
 
     await openCanvas(page, `${BASE}/workflow/${workflow.id}`, CAPTIONS.intro);
-    await shot('intro', CAPTIONS.intro);
+    if (await dismissProductionChecklist(page)) {
+      await page.waitForTimeout(600);
+      await injectCaption(page, CAPTIONS.intro);
+      await shot('intro', CAPTIONS.intro);
+    } else {
+      console.log('intro skipped: Production Checklist panel still visible');
+    }
 
     let executionEndpoint = null;
     for (const filename of EVENT_FILES) {
