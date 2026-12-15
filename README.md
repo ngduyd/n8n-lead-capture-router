@@ -30,15 +30,16 @@ This workflow:
 ```text
 Webhook (POST /lead-capture)
   -> Validate & Normalize (Code)
-     -> invalid: Append Errors (Google Sheets) -> Respond 400
-  -> Lookup Existing Lead (Google Sheets, by email)
+  -> Is Valid?
+     invalid -> Log Invalid (Sheets) -> Respond 400 Invalid
+     valid   -> Lookup Existing Lead (Sheets)
   -> Dedup Check (Code, 24h)
-     -> duplicate: Update Last Seen (Google Sheets) -> Respond 200 (duplicate)
-  -> Score & Route (Code)
-  -> Switch (hot/warm/spam)
-     hot  -> Append Leads (Google Sheets) -> Notify Sales (Slack/Telegram) -> Respond 200
-     warm -> Append Nurture (Google Sheets) -> Auto Reply (Gmail) -> Respond 200
-     spam -> Append Spam Log (Google Sheets) -> Respond 200
+  -> IF Duplicate?
+     duplicate -> Update Last Seen (Sheets) -> Respond 200 Duplicate
+     unique    -> Upsert Lead (Sheets) -> Score & Route (Code) -> Route Switch
+     hot  -> Notify Sales (Slack) -> Respond 200 Hot
+     warm -> Auto Reply (Gmail) -> Respond 200 Warm
+     spam -> Respond 200 Spam
 
 Error Handler (separate workflow)
   Error Trigger -> Format Error (Code) -> Append Dead Letters (Google Sheets) -> Alert (Slack/Telegram)
@@ -85,7 +86,7 @@ Import `workflows/lead-capture-router.json` and connect credentials in n8n UI:
 ### Expected Google Sheet tabs
 
 Create one spreadsheet with tabs:
-- `Leads` — columns: `timestamp,lead_id,name,email,phone,company,source,message,score,status,owner`
+- `Leads` — columns: `timestamp,lead_id,name,email,phone,company,source,message,score,status,owner,last_seen`
 - `Nurture` — columns: `timestamp,lead_id,name,email,source,score,next_action`
 - `Spam_Log` — columns: `timestamp,lead_id,email,source,reason,raw_message`
 - `Errors` — columns: `timestamp,lead_id,source,error,raw_payload`
