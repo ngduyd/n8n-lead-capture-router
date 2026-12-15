@@ -48,18 +48,31 @@
     {
       "parameters": {
         "conditions": {
-          "boolean": [
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
             {
-              "value1": "={{$json.valid}}",
-              "value2": true
+              "id": "c1",
+              "leftValue": "={{$json.valid}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
             }
-          ]
-        }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       },
       "id": "3",
       "name": "Is Valid?",
       "type": "n8n-nodes-base.if",
-      "typeVersion": 2,
+      "typeVersion": 2.4,
       "position": [
         760,
         300
@@ -146,7 +159,8 @@
             "company": "={{$json.lead.company}}",
             "source": "={{$json.lead.source}}",
             "message": "={{$json.lead.message}}",
-            "status": "new"
+            "status": "new",
+            "last_seen": "={{ new Date().toISOString() }}"
           }
         },
         "options": {}
@@ -156,7 +170,7 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        1020,
+        1740,
         220
       ],
       "credentials": {
@@ -175,7 +189,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1260,
+        1980,
         220
       ]
     },
@@ -185,50 +199,82 @@
           "values": [
             {
               "conditions": {
-                "string": [
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
                   {
-                    "value1": "={{$json.route}}",
-                    "value2": "hot"
+                    "leftValue": "={{$json.route}}",
+                    "rightValue": "hot",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
                   }
-                ]
+                ],
+                "combinator": "and"
               },
               "renameOutput": true,
               "outputKey": "hot"
             },
             {
               "conditions": {
-                "string": [
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
                   {
-                    "value1": "={{$json.route}}",
-                    "value2": "warm"
+                    "leftValue": "={{$json.route}}",
+                    "rightValue": "warm",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
                   }
-                ]
+                ],
+                "combinator": "and"
               },
               "renameOutput": true,
               "outputKey": "warm"
             },
             {
               "conditions": {
-                "string": [
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
                   {
-                    "value1": "={{$json.route}}",
-                    "value2": "spam"
+                    "leftValue": "={{$json.route}}",
+                    "rightValue": "spam",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
                   }
-                ]
+                ],
+                "combinator": "and"
               },
               "renameOutput": true,
               "outputKey": "spam"
             }
           ]
         },
-        "options": {}
+        "options": {
+          "fallbackOutput": "extra"
+        }
       },
       "id": "8",
       "name": "Route Switch",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3,
       "position": [
-        1500,
+        2220,
         220
       ]
     },
@@ -243,7 +289,7 @@
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
       "position": [
-        1740,
+        2460,
         80
       ],
       "credentials": {
@@ -266,7 +312,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        1980,
+        2700,
         80
       ]
     },
@@ -282,7 +328,7 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        1740,
+        2460,
         240
       ],
       "credentials": {
@@ -305,7 +351,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        1980,
+        2700,
         240
       ]
     },
@@ -322,8 +368,146 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        1740,
+        2460,
         400
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "lookup",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.LEADS_SHEET_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "lookupColumn": "email",
+        "lookupValue": "={{ $json.lead.email }}",
+        "options": {
+          "continue": true,
+          "returnAllMatches": true
+        }
+      },
+      "id": "14",
+      "name": "Lookup Existing Lead (Sheets)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1020,
+        220
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "__SET_IN_N8N__",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst lead = $('Validate & Normalize').first().json.lead;\nconst rows = $input.all().map(i => i.json);\nconst now = Date.now();\nconst existing = rows.find(row => String(row.email ?? '').trim().toLowerCase() === lead.email && (() => { const t = Date.parse(row.last_seen ?? row.timestamp ?? ''); return !isNaN(t) && (now - t) < 24*60*60*1000; })()) || null;\nreturn [{json:{lead, duplicate: !!existing, existing}}];\n"
+      },
+      "id": "15",
+      "name": "Dedup Check (Code)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1260,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{$json.duplicate}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "16",
+      "name": "IF Duplicate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1500,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "={{$env.LEADS_SHEET_ID}}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "email": "={{$json.lead.email}}",
+            "last_seen": "={{ new Date().toISOString() }}"
+          }
+        },
+        "options": {
+          "columnToMatchOn": "email"
+        }
+      },
+      "id": "17",
+      "name": "Update Last Seen (Sheets)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1740,
+        80
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "__SET_IN_N8N__",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {ok:true, status:'duplicate', lead_id:$('Validate & Normalize').first().json.lead.lead_id, email:$('Validate & Normalize').first().json.lead.email} }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "18",
+      "name": "Respond 200 Duplicate",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1980,
+        80
       ]
     }
   ],
@@ -354,7 +538,7 @@
       "main": [
         [
           {
-            "node": "Upsert Lead (Sheets)",
+            "node": "Lookup Existing Lead (Sheets)",
             "type": "main",
             "index": 0
           }
@@ -442,6 +626,57 @@
         [
           {
             "node": "Respond 200 Warm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup Existing Lead (Sheets)": {
+      "main": [
+        [
+          {
+            "node": "Dedup Check (Code)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dedup Check (Code)": {
+      "main": [
+        [
+          {
+            "node": "IF Duplicate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Duplicate?": {
+      "main": [
+        [
+          {
+            "node": "Update Last Seen (Sheets)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Upsert Lead (Sheets)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Last Seen (Sheets)": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 Duplicate",
             "type": "main",
             "index": 0
           }
